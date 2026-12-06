@@ -5,12 +5,11 @@
 --   left   : Configs   (list, Load / Save / Delete, New config + Create config)
 --   right  : HUD       (Show Watermark, Show FPS, Show Time, Show Keybind List)
 --            Menu      (Menu Hotkey [key] + box, Animations, Animation Style, Animation Speed)
+-- The page scrolls (thin scroll bar on the right) when the boxes are taller than the window.
 --
 -- What each thing does:
 --   Show Watermark     a small bar at the top left: name | fps | time
 --   Show FPS / Time    add the fps / the time to that bar (greyed out while the watermark is off)
---   Show Keybind List  a small list under it with the menu hotkey (other modules can add rows with
---                      api.SetKeybind("Fly", "X") and api.RemoveKeybind("Fly"))
 --   Menu Hotkey        click the key, press another one to change it. The box turns the hotkey on / off.
 --   Animations         the window animates when it is shown / hidden
 --   Animation Style    Zoom / Fade / Slide
@@ -19,7 +18,7 @@
 --                      otherwise kept in memory until you unload.
 --
 -- ctx (given by the main script): Gui, Main, Page, Create, Round, Medium, SemiBold, Brand, Theme
--- build() returns { Settings, SetKeybind, RemoveKeybind, Destroy }
+-- build() returns { Settings, Destroy }
 
 local Module = {}
 
@@ -75,7 +74,6 @@ function Module.build(ctx)
 		watermark = true,
 		fps = false,
 		time = false,
-		keybindList = true,
 		hotkeyOn = true,
 		hotkey = Enum.KeyCode.Insert,
 		animations = true,
@@ -106,17 +104,50 @@ function Module.build(ctx)
 		}, parent)
 	end
 
-	-- a thin rounded line, rotated: used to draw the tick and the arrow
-	local function bar(parent, cx, cy, len, thick, rot, color)
-		local b = create("Frame", {
+	-- pixel-exact shapes: every piece is a whole 1px frame, so the tick and the arrows are perfectly
+	-- even and crisp at any scale
+	local TICK = {
+		{ 10, 0, 2 }, { 9, 1, 2 }, { 8, 2, 2 }, { 0, 3, 2 }, { 7, 3, 2 }, { 1, 4, 2 }, { 6, 4, 2 },
+		{ 2, 5, 2 }, { 5, 5, 2 }, { 3, 6, 3 },
+	}   -- { x, y, width } rows of a 12 x 7 tick
+
+	local function makeTick(parent, x0, y0, color)
+		local bits = {}
+		for i = 1, #TICK do
+			local t = TICK[i]
+			bits[i] = create("Frame", {
+				Position = UDim2.fromOffset(x0 + t[1], y0 + t[2]),
+				Size = UDim2.fromOffset(t[3], 1),
+				BackgroundColor3 = color,
+				BackgroundTransparency = 1,
+				ZIndex = 2,
+			}, parent)
+		end
+		return bits
+	end
+
+	-- small filled triangle from 1px rows. dir = "down" / "up", base = long side (odd number)
+	local function makeTriangle(parent, dir, base, color)
+		local depth = (base + 1) / 2
+		local holder = create("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(cx, cy),
-			Size = UDim2.fromOffset(len, thick),
-			Rotation = rot,
-			BackgroundColor3 = color,
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(base, depth),
+			BackgroundTransparency = 1,
 		}, parent)
-		round(b, thick / 2)
-		return b
+		for i = 0, depth - 1 do
+			local len = base - 2 * i
+			local y = i
+			if dir == "up" then
+				y = depth - 1 - i
+			end
+			create("Frame", {
+				Position = UDim2.fromOffset(i, y),
+				Size = UDim2.fromOffset(len, 1),
+				BackgroundColor3 = color,
+			}, holder)
+		end
+		return holder
 	end
 
 	-- a card (rounded box with a small title). fill = true makes it as tall as the page.
@@ -157,7 +188,7 @@ function Module.build(ctx)
 			Text = "",
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, 0, 0.5, 0),
-			Size = UDim2.fromOffset(18, 18),
+			Size = UDim2.fromOffset(20, 20),
 			BackgroundColor3 = FIELD,
 		}, A.row)
 		round(box, 5)
@@ -166,8 +197,12 @@ function Module.build(ctx)
 			Thickness = 1,
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		}, box)
-		local t1 = bar(box, 6, 11.25, 4.6, 2, 45, WHITE)
-		local t2 = bar(box, 10.75, 9.75, 9.2, 2, -45, WHITE)
+		local ticks = makeTick(box, 4, 6, WHITE)
+		local function tickAlpha(a)
+			for i = 1, #ticks do
+				fast(ticks[i], { BackgroundTransparency = a })
+			end
+		end
 		local over = false
 
 		local function paint()
@@ -177,8 +212,7 @@ function Module.build(ctx)
 				fast(lbl, { TextColor3 = DIM })
 				fast(box, { BackgroundColor3 = CARD })
 				fast(stroke, { Color = LINE })
-				fast(t1, { BackgroundTransparency = on and 0.6 or 1 })
-				fast(t2, { BackgroundTransparency = on and 0.6 or 1 })
+				tickAlpha(on and 0.6 or 1)
 				return
 			end
 			lbl.FontFace = SEMIBOLD
@@ -186,8 +220,7 @@ function Module.build(ctx)
 			if on then
 				fast(box, { BackgroundColor3 = ACCENT })
 				fast(stroke, { Color = ACCENT })
-				fast(t1, { BackgroundTransparency = 0 })
-				fast(t2, { BackgroundTransparency = 0 })
+				tickAlpha(0)
 			else
 				fast(box, { BackgroundColor3 = FIELD })
 				if over then
@@ -195,8 +228,7 @@ function Module.build(ctx)
 				else
 					fast(stroke, { Color = LINE })
 				end
-				fast(t1, { BackgroundTransparency = 1 })
-				fast(t2, { BackgroundTransparency = 1 })
+				tickAlpha(1)
 			end
 		end
 
@@ -278,12 +310,13 @@ function Module.build(ctx)
 
 		local arrow = create("Frame", {
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -10, 0.5, 0),
-			Size = UDim2.fromOffset(12, 12),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.fromOffset(10, 8),
 			BackgroundTransparency = 1,
 		}, btn)
-		bar(arrow, 3.6, 6, 7, 1.6, 45, MUTED)
-		bar(arrow, 8.4, 6, 7, 1.6, -45, MUTED)
+		local arrowDown = makeTriangle(arrow, "down", 7, MUTED)
+		local arrowUp = makeTriangle(arrow, "up", 7, MUTED)
+		arrowUp.Visible = false
 
 		local OPT = 26
 		local listH = #options * OPT + 4
@@ -313,7 +346,8 @@ function Module.build(ctx)
 			open = o
 			token = token + 1
 			local tk = token
-			TweenService:Create(arrow, OPEN, { Rotation = o and 180 or 0 }):Play()
+			arrowDown.Visible = not o
+			arrowUp.Visible = o
 			if o then
 				list.Visible = true
 				TweenService:Create(list, OPEN, { Size = UDim2.new(1, 0, 0, listH) }):Play()
@@ -457,22 +491,44 @@ function Module.build(ctx)
 	---------------------------------------------------------------------
 	-- PAGE LAYOUT: left column (Configs), right column (HUD + Menu)
 	---------------------------------------------------------------------
+	-- the whole page scrolls (thin scroll bar on the right) when the boxes are taller than the window
+	local scrollPage = create("ScrollingFrame", {
+		Name = "SettingsScroll",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = Color3.fromRGB(78, 78, 86),
+		ScrollBarImageTransparency = 0,
+		VerticalScrollBarInset = Enum.ScrollBarInset.Always,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ElasticBehavior = Enum.ElasticBehavior.Never,
+	}, page)
+	roots[#roots + 1] = scrollPage
+	local holder = create("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+	}, scrollPage)
+	create("UIPadding", { PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, holder)
 	local left = create("Frame", {
 		Name = "Left",
-		Size = UDim2.new(0.5, -6, 1, 0),
+		Size = UDim2.new(0.5, -6, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
-	}, page)
+	}, holder)
 	local right = create("Frame", {
 		Name = "Right",
 		Position = UDim2.new(0.5, 6, 0, 0),
-		Size = UDim2.new(0.5, -6, 1, 0),
+		Size = UDim2.new(0.5, -6, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
-	}, page)
+	}, holder)
 	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, right)
-	roots[#roots + 1] = left
-	roots[#roots + 1] = right
+	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, left)
 
-	local cfgCard = makeCard(left, "Configs", 1, true)
+	local cfgCard = makeCard(left, "Configs", 1, false)
 	local hudCard = makeCard(right, "HUD", 1, false)
 	local menuCard = makeCard(right, "Menu", 2, false)
 
@@ -515,67 +571,6 @@ function Module.build(ctx)
 		wmText.Text = s
 	end
 
-	local kb = create("Frame", {
-		Name = "KeybindList",
-		Position = UDim2.fromOffset(14, 50),
-		Size = UDim2.fromOffset(150, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = Color3.fromRGB(14, 14, 16),
-		BackgroundTransparency = 0.08,
-		Visible = S.keybindList,
-	}, ctx.Gui)
-	roots[#roots + 1] = kb
-	round(kb, 6)
-	create("UIStroke", { Color = LINE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, kb)
-	create("UIPadding", {
-		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
-		PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 7),
-	}, kb)
-	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) }, kb)
-	local kbTitle = text(kb, "Keybinds", 12, ACCENT, SEMIBOLD)
-	kbTitle.LayoutOrder = 0
-	kbTitle.Size = UDim2.new(1, 0, 0, 16)
-
-	local binds = {}       -- [name] = key text (added by other modules)
-	local kbRows = {}
-	local function keyText(code)
-		return code.Name
-	end
-	local function refreshBinds()
-		for i = 1, #kbRows do
-			kbRows[i]:Destroy()
-		end
-		kbRows = {}
-		local list = {}
-		if S.hotkeyOn then
-			list[#list + 1] = { "Menu", keyText(S.hotkey) }
-		end
-		local names = {}
-		for n, _ in pairs(binds) do
-			names[#names + 1] = n
-		end
-		table.sort(names)
-		for i = 1, #names do
-			list[#list + 1] = { names[i], binds[names[i]] }
-		end
-		for i = 1, #list do
-			local r = row(kb, i, 16)
-			local a = text(r, list[i][1], 12, MUTED, MEDIUM)
-			a.Size = UDim2.new(1, -60, 1, 0)
-			local b = text(r, list[i][2], 12, INK, MEDIUM)
-			b.Size = UDim2.new(0, 60, 1, 0)
-			b.Position = UDim2.new(1, -60, 0, 0)
-			b.TextXAlignment = Enum.TextXAlignment.Right
-			kbRows[#kbRows + 1] = r
-		end
-		if #list == 0 then
-			local r = row(kb, 1, 16)
-			text(r, "nothing bound", 12, DIM, MEDIUM).Size = UDim2.fromScale(1, 1)
-			kbRows[#kbRows + 1] = r
-		end
-	end
-
-	local accFps = 0
 	local accTxt = 0
 	conns[#conns + 1] = RunService.Heartbeat:Connect(function(dt)
 		if dt > 0 then
@@ -616,10 +611,6 @@ function Module.build(ctx)
 	widgets.time = wTime
 	wFps.setEnabled(S.watermark)
 	wTime.setEnabled(S.watermark)
-	widgets.keybindList = addCheck(hudCard, 4, "Show Keybind List", S.keybindList, function(v)
-		S.keybindList = v
-		kb.Visible = v
-	end)
 
 	---------------------------------------------------------------------
 	-- MENU: show / hide animation + hotkey
@@ -685,7 +676,6 @@ function Module.build(ctx)
 	local chip = nil
 	widgets.hotkeyOn = addCheck(menuCard, 1, "Menu Hotkey", S.hotkeyOn, function(v)
 		S.hotkeyOn = v
-		refreshBinds()
 	end)
 	chip = create("TextButton", {
 		AutoButtonColor = false,
@@ -712,7 +702,7 @@ function Module.build(ctx)
 			chipLbl.Text = "..."
 			chipLbl.TextColor3 = ACCENT
 		else
-			chipLbl.Text = keyText(S.hotkey)
+			chipLbl.Text = S.hotkey.Name
 			chipLbl.TextColor3 = MUTED
 		end
 	end
@@ -738,7 +728,6 @@ function Module.build(ctx)
 				S.hotkey = input.KeyCode
 			end
 			refreshChip()
-			refreshBinds()
 			return
 		end
 		if UserInputService:GetFocusedTextBox() then
@@ -844,7 +833,7 @@ function Module.build(ctx)
 
 	local function snapshot()
 		return {
-			watermark = S.watermark, fps = S.fps, time = S.time, keybindList = S.keybindList,
+			watermark = S.watermark, fps = S.fps, time = S.time,
 			hotkeyOn = S.hotkeyOn, hotkey = S.hotkey.Name, animations = S.animations,
 			style = S.style, speed = S.speed,
 		}
@@ -857,12 +846,10 @@ function Module.build(ctx)
 		if d.watermark ~= nil then widgets.watermark.set(d.watermark) end
 		if d.fps ~= nil then widgets.fps.set(d.fps) end
 		if d.time ~= nil then widgets.time.set(d.time) end
-		if d.keybindList ~= nil then widgets.keybindList.set(d.keybindList) end
 		if d.hotkeyOn ~= nil then widgets.hotkeyOn.set(d.hotkeyOn) end
 		if type(d.hotkey) == "string" and Enum.KeyCode[d.hotkey] then
 			S.hotkey = Enum.KeyCode[d.hotkey]
 			refreshChip()
-			refreshBinds()
 		end
 		if d.animations ~= nil then widgets.animations.set(d.animations) end
 		if type(d.style) == "string" then
@@ -1074,21 +1061,12 @@ function Module.build(ctx)
 	end)
 
 	refreshList()
-	refreshBinds()
 	updateWatermark()
 
 	---------------------------------------------------------------------
 	-- API
 	---------------------------------------------------------------------
 	local api = { Settings = S }
-	function api.SetKeybind(name, keyStr)
-		binds[name] = tostring(keyStr)
-		refreshBinds()
-	end
-	function api.RemoveKeybind(name)
-		binds[name] = nil
-		refreshBinds()
-	end
 	function api.Destroy()
 		for i = 1, #conns do
 			pcall(function()
