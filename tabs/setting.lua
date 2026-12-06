@@ -2,14 +2,11 @@
 -- ASCII only, no continue.
 --
 -- Same layout as the example, in black / grey with the red accent:
---   left   : Configs   (list, Load / Save / Delete, New config + Create config)
---   right  : HUD       (Show Watermark, Show FPS, Show Time, Show Keybind List)
---            Menu      (Menu Hotkey [key] + box, Animations, Animation Style, Animation Speed)
+--   left   : Configs   (list, Load / Save / Delete, New config + Create config), as tall as the page
+--   right  : Menu      (Menu Hotkey [key] + box, Animations, Animation Style, Animation Speed)
 -- The page scrolls (thin scroll bar on the right) when the boxes are taller than the window.
 --
 -- What each thing does:
---   Show Watermark     a small bar at the top left: name | fps | time
---   Show FPS / Time    add the fps / the time to that bar (greyed out while the watermark is off)
 --   Menu Hotkey        click the key, press another one to change it. The box turns the hotkey on / off.
 --   Animations         the window animates when it is shown / hidden
 --   Animation Style    Zoom / Fade / Slide
@@ -35,7 +32,6 @@ function Module.build(ctx)
 	local SEMIBOLD = ctx.SemiBold
 	local page = ctx.Page
 	local main = ctx.Main
-	local brand = ctx.Brand or "why148"
 
 	---------------------------------------------------------------------
 	-- COLOURS
@@ -61,19 +57,11 @@ function Module.build(ctx)
 	local conns = {}
 	local roots = {}
 
-	local function hex(c)
-		return string.format("#%02X%02X%02X", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5),
-			math.floor(c.B * 255 + 0.5))
-	end
-
 	---------------------------------------------------------------------
 	-- STATE
 	---------------------------------------------------------------------
 	local STYLES = { "Zoom", "Fade", "Slide" }
 	local S = {
-		watermark = true,
-		fps = false,
-		time = false,
 		hotkeyOn = true,
 		hotkey = Enum.KeyCode.Insert,
 		animations = true,
@@ -529,88 +517,7 @@ function Module.build(ctx)
 	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, left)
 
 	local cfgCard = makeCard(left, "Configs", 1, false)
-	local hudCard = makeCard(right, "HUD", 1, false)
-	local menuCard = makeCard(right, "Menu", 2, false)
-
-	---------------------------------------------------------------------
-	-- HUD OVERLAYS (watermark + keybind list), they live in the main gui
-	---------------------------------------------------------------------
-	local wm = create("Frame", {
-		Name = "Watermark",
-		Position = UDim2.fromOffset(14, 14),
-		Size = UDim2.fromOffset(0, 26),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = Color3.fromRGB(14, 14, 16),
-		BackgroundTransparency = 0.08,
-		Visible = S.watermark,
-	}, ctx.Gui)
-	roots[#roots + 1] = wm
-	round(wm, 6)
-	create("UIStroke", { Color = LINE, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, wm)
-	create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, wm)
-	local wmText = create("TextLabel", {
-		Size = UDim2.fromOffset(0, 26),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 1,
-		RichText = true,
-		FontFace = SEMIBOLD,
-		TextSize = 13,
-		TextColor3 = INK,
-		Text = "",
-	}, wm)
-
-	local fpsValue = 60
-	local function updateWatermark()
-		local s = '<font color="' .. hex(ACCENT) .. '">' .. brand .. "</font>"
-		if S.fps then
-			s = s .. '  <font color="' .. hex(DIM) .. '">|</font>  ' .. tostring(math.floor(fpsValue + 0.5)) .. " fps"
-		end
-		if S.time then
-			s = s .. '  <font color="' .. hex(DIM) .. '">|</font>  ' .. os.date("%I:%M %p")
-		end
-		wmText.Text = s
-	end
-
-	local accTxt = 0
-	conns[#conns + 1] = RunService.Heartbeat:Connect(function(dt)
-		if dt > 0 then
-			fpsValue = fpsValue + ((1 / dt) - fpsValue) * 0.1
-		end
-		accTxt = accTxt + dt
-		if accTxt >= 0.25 then
-			accTxt = 0
-			if S.watermark then
-				updateWatermark()
-			end
-		end
-	end)
-
-	---------------------------------------------------------------------
-	-- HUD card
-	---------------------------------------------------------------------
-	local wFps = nil
-	local wTime = nil
-	widgets.watermark = addCheck(hudCard, 1, "Show Watermark", S.watermark, function(v)
-		S.watermark = v
-		wm.Visible = v
-		if wFps then
-			wFps.setEnabled(v)
-			wTime.setEnabled(v)
-		end
-		updateWatermark()
-	end)
-	wFps = addCheck(hudCard, 2, "Show FPS", S.fps, function(v)
-		S.fps = v
-		updateWatermark()
-	end)
-	wTime = addCheck(hudCard, 3, "Show Time", S.time, function(v)
-		S.time = v
-		updateWatermark()
-	end)
-	widgets.fps = wFps
-	widgets.time = wTime
-	wFps.setEnabled(S.watermark)
-	wTime.setEnabled(S.watermark)
+	local menuCard = makeCard(right, "Menu", 1, false)
 
 	---------------------------------------------------------------------
 	-- MENU: show / hide animation + hotkey
@@ -833,7 +740,7 @@ function Module.build(ctx)
 
 	local function snapshot()
 		return {
-			watermark = S.watermark, fps = S.fps, time = S.time,
+			
 			hotkeyOn = S.hotkeyOn, hotkey = S.hotkey.Name, animations = S.animations,
 			style = S.style, speed = S.speed,
 		}
@@ -843,9 +750,6 @@ function Module.build(ctx)
 		if type(d) ~= "table" then
 			return
 		end
-		if d.watermark ~= nil then widgets.watermark.set(d.watermark) end
-		if d.fps ~= nil then widgets.fps.set(d.fps) end
-		if d.time ~= nil then widgets.time.set(d.time) end
 		if d.hotkeyOn ~= nil then widgets.hotkeyOn.set(d.hotkeyOn) end
 		if type(d.hotkey) == "string" and Enum.KeyCode[d.hotkey] then
 			S.hotkey = Enum.KeyCode[d.hotkey]
@@ -926,6 +830,14 @@ function Module.build(ctx)
 	}, cfgCard)
 	round(nameBox, 7)
 	create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, nameBox)
+	local cfgLayout = cfgCard:FindFirstChildOfClass("UIListLayout")
+	local function fitConfigCard()
+		local need = cfgLayout.AbsoluteContentSize.Y + 22
+		local view = scrollPage.AbsoluteSize.Y - 4
+		cfgCard.Size = UDim2.new(1, 0, 0, math.max(need, view))
+	end
+	conns[#conns + 1] = cfgLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fitConfigCard)
+	conns[#conns + 1] = scrollPage:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitConfigCard)
 	local bCreate = addButton(cfgCard, "Create config", UDim2.new(1, 0, 0, 30))
 	bCreate.LayoutOrder = 5
 	local statusLbl = text(cfgCard, "", 12, MUTED, MEDIUM)
@@ -1061,7 +973,7 @@ function Module.build(ctx)
 	end)
 
 	refreshList()
-	updateWatermark()
+	fitConfigCard()
 
 	---------------------------------------------------------------------
 	-- API
